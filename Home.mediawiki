@@ -1,0 +1,4 @@
+Welcome to the RetroArchTools4NSwith wiki!
+[Contribution guidelines for this project](docs/CONTRIBUTING.md)
+
+
