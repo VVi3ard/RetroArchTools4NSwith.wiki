@@ -1,4 +1,101 @@
-Welcome to the RetroArchTools4NSwith wiki!
-[Contribution guidelines for this project](docs/CONTRIBUTING.md)
+### Инструкция по адаптации коллекции NES для RetroArch на Switch (rename_png_files.py )
 
+rename_png_files.py - конвертирует коллецию для ES (RetroBat/Batocera) например коллекция (https://ckaunui.github.io/www/index.html) в коллекцию для RetroArch анализируя плейлисты и переименовывая файлы картинок по имени файла.
 
+#### 1. Использование скрипта
+Скрипт решает проблему несовпадения имен ROM-файлов и изображений между коллекцией @Скай и требованиями RetroArch.
+
+**Подготовка:**
+1. Убедитесь, что в RetroArch включено:
+   - *Settings → Playlists → Scan Content → Match by Filename* (Вкл)
+   - *Settings → Playlists → Fuzzy Archive Matching* (Экспериментально)
+
+**Запуск:**
+```bash
+python rename_png_files.py
+```
+Скрипт автоматически:
+- Найдет все `.lpl` плейлисты в текущей папке
+- Обработает изображения для каждой системы
+- Создаст лог-файлы с результатами
+
+**Ручной режим (для кастомных путей):**
+```bash
+python rename_png_files.py --input_file "путь/к/плейлисту.lpl" --search_dir "путь/к/коллекции"
+```
+
+**Настройка соответствия каталогов:**
+Чтобы изменить привязку папок EmulationStation → RetroArch, отредактируйте функцию `get_category_and_priority`:
+```python
+def get_category_and_priority(directory):
+    dir_name = os.path.basename(directory).lower()
+    categories = {
+        'art':        ('Named_Snaps',    0),  # ES: art → RA: Named_Snaps
+        'boxart':     ('Named_Boxarts',  1),  # ES: boxart → RA: Named_Boxarts
+        'cartridge':  ('Named_Titles',   2),  # ES: cartridge → RA: Named_Titles
+        'screenshots':('Named_Snaps',    3)   # Добавьте свои правила
+    }
+    return categories.get(dir_name, (None, -1))
+```
+
+**Важные нюансы:**
+- Приоритет (цифра) определяет порядок выбора изображения при дубликатах
+- Скрипт создает структуру: `/retroarch/thumbnails/[Имя_плейлиста]/[Категория_RA]`
+- Исходные файлы остаются неизменными
+
+#### 2. Принцип работы скрипта
+Решает ключевую проблему: RetroArch требует точного совпадения имен ROM и изображений, тогда как в коллекции:
+- Имена архивов ≠ именам файлов внутри (`1942 (JU)...zip` → `1942 (Japan, USA).nes`)
+- Изображения названы по именам архивов, а не внутренних файлов
+
+**Алгоритм работы:**
+1. **Анализ плейлиста (.lpl):**
+   - Извлекает `базовый путь` коллекции
+   - Определяет `систему` (nes/snes/...)
+   - Выявляет соответствия:
+     ```json
+     "path": "nes/1942 (JU) [T+Rus1.2...].nes#1942 (Japan, USA).nes"
+     ↑ файл в коллекции       ↑ требуемое имя в RA
+     ```
+
+2. **Поиск изображений:**
+   - Рекурсивно сканирует каталоги:
+     ```
+     /коллекция/nes/art
+     /коллекция/nes/boxart
+     /коллекция/nes/cartridge
+     ```
+   - Находит все PNG, начинающиеся с имени файла (без постфиксов `-box`, `-title`)
+
+3. **Копирование с преобразованием:**
+   - Для записи `1942 (JU)...nes → 1942 (Japan, USA).nes`:
+     ```
+     Исходное: /boxart/1942 (JU) [T+Rus1.2...].png
+     Копирует: /retroarch/thumbnails/NES/Named_Boxarts/1942 (Japan, USA).png
+     ```
+   - Автоматически создает целевую структуру каталогов
+
+4. **Приоритизация:**
+   - Если найдено несколько изображений (например, в `boxart` и `cartridge`):
+     - Используется категория с **высшим приоритетом** (см. `get_category_and_priority`)
+     - Пример: для `boxart` (приоритет 1) vs `cartridge` (приоритет 2) выберет `boxart`
+
+**Логирование:**
+- `copy_log_...txt` - общий процесс выполнения
+- `error_log_...txt` - ошибки копирования
+- `not_found_log_...txt` - отсутствующие изображения
+- Статистика после завершения:
+  ```
+  Обработано строк: 287
+  Найдено PNG: 245
+  Скопировано: 230
+  Ошибок: 2
+  ```
+
+**Пример решения проблемы:**
+Для ROM с внутренним именем `1942 (Japan, USA).nes` скрипт:
+1. Находит в плейлисте алиас `1942 (Japan, USA)`
+2. Ищет изображения вида `/boxart/1942 (JU)...png`
+3. Копирует в `/retroarch/thumbnails/NES/Named_Boxarts/1942 (Japan, USA).png`
+
+Таким образом, скрипт автоматизирует адаптацию коллекции @Скай к требованиям RetroArch на Switch, решая проблему расхождения имен через анализ плейлистов.
